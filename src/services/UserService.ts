@@ -2,6 +2,7 @@ import User, { IUser, IUserLocation, IUserPreferences, StoreHostStatus, UserRole
 import Logging from '../library/Logging';
 import { emitToUser } from './ChatService';
 import NotificationService from './NotificationService';
+import KeycloakAdminService from './KeycloakAdminService';
 
 export interface IUserSummary {
     _id: string;
@@ -11,6 +12,7 @@ export interface IUserSummary {
     storeHostStatus?: StoreHostStatus;
     storeRequestNote?: string | null;
     avatarUrl?: string;
+    isBanned: boolean;
     deleted: boolean;
     deletedAt?: Date | null;
 }
@@ -82,10 +84,22 @@ export interface UserQueryParams {
     userRole?: string;
 }
 
-// El registro público y la gestión administrativa comparten el mismo modelo.
-// Crear un usuario nuevo
-export const createUser = (data: IUser) => {
-    const user = new User(data);
+// Alta de usuario desde el Backoffice: crea también la identidad en Keycloak.
+export const createUser = async (data: IUser & { password?: string }) => {
+    const { password, ...profileData } = data;
+    const keycloakId = await KeycloakAdminService.createKeycloakUser({
+        name: profileData.name,
+        email: profileData.email,
+        password,
+        role: profileData.role ?? 'USER',
+        isBanned: profileData.isBanned
+    });
+
+    const user = new User({
+        ...profileData,
+        authProvider: 'keycloak',
+        ...(keycloakId ? { keycloakId } : {})
+    });
     return user.save();
 };
 
@@ -196,6 +210,7 @@ export const getAllUsersPaginated = async (params: UserQueryParams) => {
         storeHostStatus: user.storeHostStatus ?? 'none',
         storeRequestNote: user.storeRequestNote ?? null,
         avatarUrl: user.avatarUrl,
+        isBanned: Boolean(user.isBanned),
         deleted: user.deleted,
         deletedAt: user.deletedAt
     }));
@@ -450,16 +465,72 @@ export const removeFriend = async (userId: string, friendId: string): Promise<vo
     await Promise.all([User.updateOne({ _id: userId }, { $pull: { friends: friendId } }), User.updateOne({ _id: friendId }, { $pull: { friends: userId } })]);
 };
 
-// Actualizar un usuario
-export const updateUser = (userId: string, data: Partial<IUser>) => {
-    return User.findOne({ _id: userId, deleted: false }).then(async (user) => {
-        if (!user) return null;
-        Object.assign(user, data);
-        return user.save();
+// Actualizar un usuario desde el Backoffice y sincronizar cambios (rol, baneo, perfil, contraseña) con Keycloak.
+export const updateUser = async (userId: string, data: Partial<IUser> & { password?: string }) => {
+    const user = await User.findOne({ _id: userId, deleted: false });
+    if (!user) return null;
+
+    const { password, ...profileUpdates } = data;
+    const previousState = {
+        keycloakId: user.keycloakId,
+        email: user.email,
+        name: user.name,
+        isBanned: user.isBanned,
+        deleted: user.deleted
+    };
+
+    Object.assign(user, profileUpdates);
+    const savedUser = await user.save();
+
+    const syncedKeycloakId = await KeycloakAdminService.updateKeycloakUser(previousState, {
+        name: profileUpdates.name,
+        email: profileUpdates.email,
+        password,
+        role: profileUpdates.role,
+        isBanned: profileUpdates.isBanned
     });
+
+    if (syncedKeycloakId && !savedUser.keycloakId) {
+        savedUser.keycloakId = syncedKeycloakId;
+        await savedUser.save();
+    }
+
+    return savedUser;
 };
 
-// Aprueba o rechaza la solicitud de rol STORE_HOST de un usuario desde el Backoffice.
+// Permite a un usuario autenticado con rol USER solicitar convertirse en tienda (STORE_HOST).
+export const requestStoreHost = async (userId: string, note?: string): Promise<IUserProfile | null> => {
+    const user = await User.findOne({ _id: userId, deleted: false, isBanned: false });
+    if (!user) return null;
+
+    if (user.role === 'STORE_HOST' || user.role === 'ADMIN') {
+        return getUserById(String(user._id), user.role);
+    }
+
+    const cleanedNote = note?.trim();
+    user.storeHostStatus = 'pending';
+    user.storeRequestNote = cleanedNote ? cleanedNote : null;
+    await user.save();
+
+    try {
+        const admins = await User.find({ role: 'ADMIN', deleted: false, isBanned: false }).select('_id').lean();
+        await NotificationService.createManyNotifications(
+            admins.map((admin) => ({
+                recipientId: String(admin._id),
+                type: 'STORE_HOST_REQUEST',
+                title: 'Nueva solicitud de tienda',
+                message: `${user.name} (${user.email}) ha solicitado el rol de tienda (STORE_HOST). Revísalo en el Backoffice.`,
+                actorId: String(user._id)
+            }))
+        );
+    } catch (notifyError) {
+        Logging.error(notifyError);
+    }
+
+    return getUserById(String(user._id), user.role);
+};
+
+// Aprueba o rechaza la solicitud de rol STORE_HOST de un usuario desde el Backoffice y sincroniza el rol en Keycloak.
 export const reviewStoreHostRequest = async (userId: string, action: 'approve' | 'reject'): Promise<IUserProfile | null> => {
     const user = await User.findOne({ _id: userId, deleted: false });
     if (!user) return null;
@@ -475,6 +546,12 @@ export const reviewStoreHostRequest = async (userId: string, action: 'approve' |
     }
 
     await user.save();
+
+    const syncedKeycloakId = await KeycloakAdminService.syncKeycloakUserRole(user, user.role);
+    if (syncedKeycloakId && !user.keycloakId) {
+        user.keycloakId = syncedKeycloakId;
+        await user.save();
+    }
 
     try {
         await NotificationService.createNotification({
@@ -493,29 +570,47 @@ export const reviewStoreHostRequest = async (userId: string, action: 'approve' |
     return getUserById(String(user._id), 'ADMIN');
 };
 
-// Recupera una cuenta archivada usando su identificador.
-export const restoreUser = (userId: string) => {
-    return User.findByIdAndUpdate(userId, { deleted: false, deletedAt: null }, { new: true });
+// Recupera una cuenta archivada usando su identificador y la rehabilita en Keycloak si no está baneada.
+export const restoreUser = async (userId: string) => {
+    const user = await User.findByIdAndUpdate(userId, { deleted: false, deletedAt: null }, { new: true });
+    if (user && !user.isBanned) {
+        await KeycloakAdminService.syncKeycloakUserStatus(user, true);
+    }
+    return user;
 };
 
-// Archiva una cuenta sin quitarla de la base de datos.
-export const softDeleteUser = (userId: string) => {
-    return User.findByIdAndUpdate(userId, { deleted: true, deletedAt: new Date() }, { new: true });
+// Archiva una cuenta sin quitarla de la base de datos y la deshabilita en Keycloak.
+export const softDeleteUser = async (userId: string) => {
+    const user = await User.findByIdAndUpdate(userId, { deleted: true, deletedAt: new Date() }, { new: true });
+    if (user) {
+        await KeycloakAdminService.syncKeycloakUserStatus(user, false);
+    }
+    return user;
 };
 
-// Archiva varias cuentas en una sola operación.
-export const bulkSoftDeleteUsers = (ids: string[]) => {
-    return User.updateMany({ _id: { $in: ids } }, { $set: { deleted: true, deletedAt: new Date() } });
+// Archiva varias cuentas en una sola operación y las deshabilita en Keycloak.
+export const bulkSoftDeleteUsers = async (ids: string[]) => {
+    const users = await User.find({ _id: { $in: ids } }).select('keycloakId email').lean();
+    const result = await User.updateMany({ _id: { $in: ids } }, { $set: { deleted: true, deletedAt: new Date() } });
+    await Promise.all(users.map((u) => KeycloakAdminService.syncKeycloakUserStatus(u, false)));
+    return result;
 };
 
-// Elimina una cuenta de forma definitiva.
-export const hardDeleteUser = (userId: string) => {
-    return User.findByIdAndDelete(userId);
+// Elimina una cuenta de forma definitiva en MongoDB y en Keycloak.
+export const hardDeleteUser = async (userId: string) => {
+    const user = await User.findByIdAndDelete(userId);
+    if (user) {
+        await KeycloakAdminService.deleteKeycloakUser(user);
+    }
+    return user;
 };
 
-// Elimina varias cuentas de forma definitiva.
-export const bulkHardDeleteUsers = (ids: string[]) => {
-    return User.deleteMany({ _id: { $in: ids } });
+// Elimina varias cuentas de forma definitiva en MongoDB y en Keycloak.
+export const bulkHardDeleteUsers = async (ids: string[]) => {
+    const users = await User.find({ _id: { $in: ids } }).select('keycloakId email').lean();
+    const result = await User.deleteMany({ _id: { $in: ids } });
+    await Promise.all(users.map((u) => KeycloakAdminService.deleteKeycloakUser(u)));
+    return result;
 };
 
 export default {
@@ -532,6 +627,7 @@ export default {
     rejectFriendRequest,
     removeFriend,
     updateUser,
+    requestStoreHost,
     reviewStoreHostRequest,
     restoreUser,
     softDeleteUser,

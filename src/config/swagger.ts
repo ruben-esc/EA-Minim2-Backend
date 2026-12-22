@@ -9,9 +9,6 @@ import { config } from './config';
 
 // Los esquemas del body salen de los mismos esquemas de Joi que validan las
 // peticiones, así que no se pueden quedar desfasados.
-const { swagger: registerInput } = j2s(Schemas.auth.register);
-const { swagger: loginInput } = j2s(Schemas.auth.login);
-const { swagger: googleLoginInput } = j2s(Schemas.auth.google);
 const { swagger: userInput } = j2s(Schemas.user.create);
 const { swagger: userUpdateInput } = j2s(Schemas.user.update);
 
@@ -23,7 +20,7 @@ const storedFields = {
     updatedAt: { type: 'string', format: 'date-time' }
 };
 
-// El usuario nunca devuelve la contraseña ni el refreshTokenHash
+// El usuario nunca devuelve la contraseña
 const { password: _userPassword, ...userFields } = userInput.properties;
 
 const userSchema = { type: 'object', properties: { ...storedFields, ...userFields } };
@@ -65,26 +62,22 @@ const swaggerDocument = swaggerJsdoc({
     definition: {
         openapi: '3.0.0',
         info: {
-            title: 'Library API',
+            title: 'Huddle API',
             version: '1.0.0',
-            description: 'API de autores, libros y usuarios (Node.js, Express, TypeScript y MongoDB), con autenticación JWT.'
+            description: 'API del Proyecto EA (Node.js, Express, TypeScript y MongoDB), protegida con OIDC/JWT de Keycloak.'
         },
         servers: [{ url: `http://localhost:${config.server.port}` }],
         tags: [
             { name: 'Health', description: 'Comprobar que la API responde' },
-            { name: 'Auth', description: 'Registro, inicio y cierre de sesión' },
-            { name: 'Users', description: 'Gestión de usuarios (solo admin)' }
+            { name: 'Users', description: 'Perfil y gestión de usuarios' }
         ],
-        // Pone el candado en todas las rutas. Las de /auth y /ping lo quitan con security: []
+        // Pone el candado en todas las rutas. /ping lo quita con security: []
         security: [{ bearerAuth: [] }],
         components: {
             securitySchemes: {
                 bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' }
             },
             schemas: {
-                RegisterInput: registerInput,
-                LoginInput: loginInput,
-                GoogleLoginInput: googleLoginInput,
                 UserInput: userInput,
                 UserUpdateInput: userUpdateInput,
                 User: userSchema
@@ -92,13 +85,7 @@ const swaggerDocument = swaggerJsdoc({
             responses: {
                 UserOne: okResponse('Un usuario', { type: 'object', properties: { user: userSchema } }, { user: userExample }),
                 UserList: okResponse('La lista de usuarios', { type: 'object', properties: { users: { type: 'array', items: userSchema } } }, { users: [userExample] }),
-                LoginOk: okResponse(
-                    'Sesión iniciada. El refresh token llega en una cookie HttpOnly',
-                    { type: 'object', properties: { token: { type: 'string' }, user: userSchema } },
-                    { token: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...', user: userExample }
-                ),
                 BadRequest: errorResponse('El id de la URL no tiene forma de id de MongoDB', 'userId no es un id válido'),
-                BadCredentials: errorResponse('Email o contraseña incorrectos', 'Email o contraseña incorrectos'),
                 Unauthorized: errorResponse('Falta el token, está caducado o no es válido', 'Falta el token'),
                 Forbidden: errorResponse('El usuario no tiene el rol necesario (hace falta admin)', 'No tienes permiso para hacer esto'),
                 NotFound: errorResponse('No existe ningún recurso con ese id', 'not found'),

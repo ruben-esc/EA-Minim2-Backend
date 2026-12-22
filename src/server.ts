@@ -8,8 +8,6 @@ import Logger from './middleware/Logger';
 import ErrorHandler from './middleware/ErrorHandler';
 import swaggerUi from 'swagger-ui-express'; // permite mostrar Swagger en el navegador.
 import swaggerDocument from './config/swagger'; // importa el documento que hemos creado en swagger.ts
-import cookieParser from 'cookie-parser';
-import authRoutes from './routes/Auth';
 import userRoutes from './routes/User';
 import activityRoutes from './routes/Activity';
 import reportRoutes from './routes/Report';
@@ -34,14 +32,11 @@ const StartServer = () => {
 
     router.use(express.urlencoded({ extended: true }));
     router.use(express.json());
-    router.use(cookieParser());
 
     /** CORS */
-    // Con cookies no vale origin '*': hay que indicar el origen del front y activar credentials
     router.use(Cors);
 
     /** Routes */
-    router.use('/auth', authRoutes);
     router.use('/users', userRoutes);
     router.use('/activities', activityRoutes);
     router.use('/reports', reportRoutes);

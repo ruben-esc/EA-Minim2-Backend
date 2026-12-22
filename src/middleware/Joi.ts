@@ -54,29 +54,10 @@ const coordinatesSchema = Joi.array()
 // ============================================================================
 export const Schemas = {
     // ------------------------------------------------------------------------
-    // AUTENTICACIÓN Y USUARIOS
+    // USUARIOS
     // ------------------------------------------------------------------------
-    auth: {
-        register: Joi.object({
-            name: Joi.string().min(2).required(),
-            email: Joi.string().email().required(),
-            password: Joi.string().min(6).required(),
-            role: Joi.string().valid('USER', 'STORE_HOST', 'ADMIN').default('USER'),
-            requestStoreHost: Joi.boolean().optional().default(false),
-            storeRequestNote: Joi.string().trim().max(500).allow('').optional()
-        }),
-        login: Joi.object({
-            email: Joi.string().email().required(),
-            password: Joi.string().required()
-        }),
-        google: Joi.object({
-            credential: Joi.string().trim().min(10).optional(),
-            accessToken: Joi.string().trim().min(10).optional()
-        }).or('credential', 'accessToken')
-    },
-
     user: {
-        create: Joi.object<IUser>({
+        create: Joi.object<IUser & { password?: string }>({
             name: Joi.string().min(2).required(),
             email: Joi.string().email().required(),
             password: Joi.string().min(6).required(),
@@ -85,7 +66,7 @@ export const Schemas = {
             bio: Joi.string().max(500).optional(),
             isBanned: Joi.boolean().optional()
         }),
-        update: Joi.object<IUser>({
+        update: Joi.object<IUser & { password?: string }>({
             name: Joi.string().min(2).optional(),
             email: Joi.string().email().optional(),
             password: Joi.string().min(6).optional(),
@@ -94,6 +75,9 @@ export const Schemas = {
             bio: Joi.string().max(500).allow('').optional(),
             isBanned: Joi.boolean().optional()
         }).min(1),
+        requestStoreHost: Joi.object({
+            storeRequestNote: Joi.string().trim().max(500).allow('').optional()
+        }),
         reviewStoreHost: Joi.object({
             action: Joi.string().valid('approve', 'reject').required()
         }),
@@ -300,33 +284,6 @@ export const Schemas = {
             reason: Joi.string().valid('SPAM', 'INAPPROPRIATE', 'NO_SHOW', 'FAKE_LOCATION', 'OTHER').required(),
             description: Joi.string().min(5).max(1000).required()
         }),
-        auth: {
-            register: Joi.object({
-                name: Joi.string().min(2).required(),
-                email: Joi.string().email().required(),
-                password: Joi.string().min(6).required()
-            }),
-            login: Joi.object({
-                email: Joi.string().email().required(),
-                password: Joi.string().required()
-            })
-        },
-
-        user: {
-            create: Joi.object({
-                name: Joi.string().min(2).required(),
-                email: Joi.string().email().required(),
-                password: Joi.string().min(6).required(),
-                role: Joi.string().valid('USER', 'ADMIN').default('USER')
-            }),
-            update: Joi.object({
-                name: Joi.string().min(2),
-                email: Joi.string().email(),
-                password: Joi.string().min(6),
-                role: Joi.string().valid('USER', 'ADMIN')
-            }).min(1)
-        },
-
         update: Joi.object<Partial<IReport>>({
             status: Joi.string().valid('PENDING', 'REVIEWED', 'RESOLVED', 'DISMISSED').optional(),
             adminNotes: Joi.string().max(500).allow('').optional(),

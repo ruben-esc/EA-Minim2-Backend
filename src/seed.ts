@@ -41,11 +41,9 @@ const seed = async () => {
         });
         if (existingAdmin) {
             existingAdmin.name = DEFAULT_ADMIN.name!;
-            existingAdmin.password = DEFAULT_ADMIN.password!;
             existingAdmin.role = 'ADMIN';
             existingAdmin.bio = DEFAULT_ADMIN.bio;
             existingAdmin.isBanned = false;
-            existingAdmin.refreshTokenHash = null;
             await existingAdmin.save();
         } else {
             await User.create(DEFAULT_ADMIN);

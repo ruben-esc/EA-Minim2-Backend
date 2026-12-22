@@ -1,19 +1,6 @@
 import dotenv from 'dotenv';
-import type { SignOptions } from 'jsonwebtoken';
 
 dotenv.config({ quiet: true });
-
-// Lee una variable del .env que es obligatoria.
-// Si falta, el servidor no arranca y dice cuál es, en lugar de fallar más tarde sin explicación.
-const required = (name: string) => {
-    const value = process.env[name];
-
-    if (!value) {
-        throw new Error(`Falta la variable ${name} en el .env (cópiala de .env.example)`);
-    }
-
-    return value;
-};
 
 const MONGO_URL = process.env.MONGO_URL || 'mongodb://127.0.0.1:27017/Proyecto';
 
@@ -24,19 +11,14 @@ const CORS_ORIGINS = (process.env.CORS_ORIGIN || 'http://localhost:4200,http://l
 
 const SERVER_PORT = process.env.SERVER_PORT ? Number(process.env.SERVER_PORT) : 1337;
 
-// Secretos con los que se firman los tokens. Son dos distintos para que un refresh token
-// no sirva como access token ni al revés.
-const JWT_SECRET = required('JWT_SECRET');
-const JWT_REFRESH_SECRET = required('JWT_REFRESH_SECRET');
-
-// Cuánto dura cada token, con el formato de la librería ms: '15m', '7d', '2s'...
-// El tipo de expiresIn de jsonwebtoken solo acepta ese formato, por eso el "as".
-const JWT_EXPIRES_IN = (process.env.JWT_EXPIRES_IN || '15m') as SignOptions['expiresIn'];
-const JWT_REFRESH_EXPIRES_IN = (process.env.JWT_REFRESH_EXPIRES_IN || '7d') as SignOptions['expiresIn'];
-const GOOGLE_CLIENT_IDS = (process.env.GOOGLE_CLIENT_ID || '')
-    .split(',')
-    .map((id) => id.trim())
-    .filter(Boolean);
+// Configuración de Keycloak (OIDC / JWKS + Admin REST API)
+// TODO(prod): sustituir la URL local por la URL pública de Keycloak en producción
+const KEYCLOAK_URL = (process.env.KEYCLOAK_URL || 'http://localhost:8080').replace(/\/$/, '');
+const KEYCLOAK_REALM = process.env.KEYCLOAK_REALM || 'proyecto-ea';
+const KEYCLOAK_ISSUER = (process.env.KEYCLOAK_ISSUER || `${KEYCLOAK_URL}/realms/${KEYCLOAK_REALM}`).replace(/\/$/, '');
+const KEYCLOAK_JWKS_URI = `${KEYCLOAK_URL}/realms/${KEYCLOAK_REALM}/protocol/openid-connect/certs`;
+const KEYCLOAK_CLIENT_ID = process.env.KEYCLOAK_CLIENT_ID || 'ea-backend';
+const KEYCLOAK_CLIENT_SECRET = process.env.KEYCLOAK_CLIENT_SECRET || 'ea-backend-secret-dev';
 
 export const config = {
     mongo: {
@@ -48,14 +30,12 @@ export const config = {
     cors: {
         origin: CORS_ORIGINS
     },
-    jwt: {
-        secret: JWT_SECRET,
-        refreshSecret: JWT_REFRESH_SECRET,
-        expiresIn: JWT_EXPIRES_IN,
-        refreshExpiresIn: JWT_REFRESH_EXPIRES_IN
-    },
-    google: {
-        clientId: GOOGLE_CLIENT_IDS[0] || '',
-        clientIds: GOOGLE_CLIENT_IDS
+    keycloak: {
+        url: KEYCLOAK_URL,
+        realm: KEYCLOAK_REALM,
+        issuer: KEYCLOAK_ISSUER,
+        jwksUri: KEYCLOAK_JWKS_URI,
+        clientId: KEYCLOAK_CLIENT_ID,
+        clientSecret: KEYCLOAK_CLIENT_SECRET
     }
 };
