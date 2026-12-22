@@ -2,12 +2,11 @@ import { IUser } from './models/User';
 import { IActivity } from './models/Activity';
 import { IReport } from './models/Report';
 
-// Datos iniciales de las cuentas y sus permisos.
-// La contraseña de administrador se cifra antes de guardarse.
+// Datos iniciales de los perfiles en MongoDB.
+// Las credenciales de inicio de sesión se gestionan en Keycloak (keycloak/realm-export.json).
 export const DEFAULT_ADMIN: Partial<IUser> = {
     name: 'Administrador',
     email: 'admin@backoffice.com',
-    password: 'admin123',
     role: 'ADMIN',
     bio: 'Administrador principal del Backoffice'
 };
@@ -17,21 +16,18 @@ export const SEED_USERS: Partial<IUser>[] = [
     {
         name: 'Goblin Games Store',
         email: 'tienda@goblingames.com',
-        password: 'sprint1',
         role: 'STORE_HOST',
         bio: 'Tienda especializada en TCG y juegos de mesa'
     },
     {
         name: 'Marc R.',
         email: 'marc@usuario.com',
-        password: 'sprint1',
         role: 'USER',
         bio: 'Aficionado al baloncesto y running'
     },
     {
         name: 'Laura S.',
         email: 'laura@usuario.com',
-        password: 'sprint1',
         role: 'USER',
         bio: 'Jugadora de cartas coleccionables'
     }

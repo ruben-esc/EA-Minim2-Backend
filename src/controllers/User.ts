@@ -243,6 +243,25 @@ const updateUser = async (req: Request<{ userId: string }>, res: Response, next:
     }
 };
 
+// Permite al usuario autenticado solicitar el rol de tienda (STORE_HOST)
+const requestStoreHost = async (req: Request<{}, {}, { storeRequestNote?: string }>, res: Response, next: NextFunction) => {
+    if (!req.user) {
+        res.status(401).json({ message: 'Falta el token' });
+        return;
+    }
+
+    try {
+        const user = await UserService.requestStoreHost(req.user.id, req.body?.storeRequestNote);
+        if (user) {
+            res.status(200).json({ user });
+        } else {
+            res.status(404).json({ message: 'Usuario no encontrado' });
+        }
+    } catch (error) {
+        next(error);
+    }
+};
+
 // Aprueba o rechaza la solicitud de tienda (STORE_HOST) de un usuario
 const reviewStoreHost = async (req: Request<{ userId: string }, {}, { action: 'approve' | 'reject' }>, res: Response, next: NextFunction) => {
     try {
@@ -353,6 +372,7 @@ export default {
     removeFriend,
     readInbox,
     updateUser,
+    requestStoreHost,
     reviewStoreHost,
     restoreUser,
     softDeleteUser,

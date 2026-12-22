@@ -1,7 +1,6 @@
 import { NextFunction, Request, Response } from 'express';
-import jwt from 'jsonwebtoken';
-import { config } from '../config/config';
-import type { AccessTokenPayload, AuthUser } from '../models/User';
+import type { AuthUser } from '../models/User';
+import { resolveUserFromToken } from '../services/KeycloakService';
 
 declare global {
     namespace Express {
@@ -11,7 +10,7 @@ declare global {
     }
 }
 
-export const VerifyToken = (req: Request, res: Response, next: NextFunction) => {
+export const VerifyToken = async (req: Request, res: Response, next: NextFunction) => {
     const header = req.headers.authorization;
 
     if (!header || !header.startsWith('Bearer ')) {
@@ -21,8 +20,12 @@ export const VerifyToken = (req: Request, res: Response, next: NextFunction) => 
     const token = header.slice('Bearer '.length);
 
     try {
-        const payload = jwt.verify(token, config.jwt.secret) as AccessTokenPayload;
-        req.user = { id: payload.sub, role: payload.role };
+        const user = await resolveUserFromToken(token);
+        req.user = {
+            id: String(user._id),
+            role: user.role,
+            keycloakId: user.keycloakId ?? undefined
+        };
         next();
     } catch (error) {
         next(error);

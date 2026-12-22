@@ -1,14 +1,12 @@
 import type { Server as HttpServer } from 'http';
-import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import { Server, type Socket } from 'socket.io';
 
-import { config } from '../config/config';
 import Logging from '../library/Logging';
 import { corsOptions } from '../middleware/Cors';
 import Activity from '../models/Activity';
 import ChatMessage, { type ChatMessageType, type IChatMessageActivity } from '../models/ChatMessage';
-import User, { type AccessTokenPayload } from '../models/User';
+import { resolveUserFromToken } from './KeycloakService';
 
 interface ChatMessagePayload {
     room?: unknown;
@@ -24,8 +22,6 @@ interface AuthenticatedSocket extends Socket {
     userName: string;
     userRole: string;
 }
-
-const isAccessTokenPayload = (payload: string | jwt.JwtPayload): payload is jwt.JwtPayload & AccessTokenPayload => typeof payload !== 'string' && typeof payload.sub === 'string';
 
 const isAllowedRoom = (room: string, userId: string): boolean => {
     // Las salas generales y de grupo están disponibles para cualquier usuario conectado.
@@ -167,21 +163,11 @@ export const attachChat = (httpServer: HttpServer): Server => {
 
     io.use(async (socket, next) => {
         try {
-            // Socket.IO valida el token al conectar porque no usa el interceptor HTTP.
+            // Socket.IO valida el token de Keycloak al conectar porque no usa el interceptor HTTP.
             const token = socket.handshake.auth?.token;
             if (typeof token !== 'string' || !token) throw new Error('Missing token');
 
-            const payload = jwt.verify(token, config.jwt.secret);
-            if (!isAccessTokenPayload(payload) || !mongoose.Types.ObjectId.isValid(payload.sub)) {
-                throw new Error('Invalid token');
-            }
-
-            const user = await User.findOne({
-                _id: payload.sub,
-                deleted: false,
-                isBanned: false
-            }).select('_id name role');
-            if (!user) throw new Error('User is unavailable');
+            const user = await resolveUserFromToken(token);
 
             const authenticatedSocket = socket as AuthenticatedSocket;
             authenticatedSocket.userId = String(user._id);

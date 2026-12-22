@@ -191,6 +191,32 @@ router.put('/me/preferences', VerifyToken, ValidateJoi(Schemas.user.preferences,
 
 /**
  * @openapi
+ * /users/me/store-host-request:
+ *   post:
+ *     tags: [Users]
+ *     summary: Solicita el rol de tienda (STORE_HOST) para el usuario autenticado
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               storeRequestNote:
+ *                 type: string
+ *                 maxLength: 500
+ *     responses:
+ *       200:
+ *         description: Solicitud registrada y administradores notificados
+ *       401:
+ *         description: Token ausente, caducado o no válido
+ */
+router.post('/me/store-host-request', VerifyToken, ValidateJoi(Schemas.user.requestStoreHost), controller.requestStoreHost);
+
+/**
+ * @openapi
  * /users/chat-users:
  *   get:
  *     tags: [Users]
